@@ -1,0 +1,22 @@
+[package]
+name = "rmiditool"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+description = "MIDI monitor for Linux (ALSA sequencer): shows source device, channel, event type and values in a GPU-accelerated window"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+keywords = ["midi", "alsa", "monitor", "music", "gpui"]
+categories = ["multimedia::audio", "gui"]
+
+[dependencies]
+alsa = "0.12"
+anyhow = "1.0.105"
+gpui = "0.3"
+gpui_platform = { version = "0.3", default-features = false, features = ["x11"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[profile.release]
+strip = true
+lto = "thin"
