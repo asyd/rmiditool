@@ -30,7 +30,18 @@ values, in a GPU-accelerated window built with [gpui](https://gpui.rs).
 
 ![Settings window](docs/screenshot-settings.png)
 
-> The interface is in French for now.
+## Languages
+
+The interface is available in **English** and **French**. The language is
+picked like gettext does: `LANGUAGE` (first translated entry), then `LC_ALL`,
+`LC_MESSAGES`, `LANG`. Force it with `RMIDITOOL_LANG`:
+
+```sh
+RMIDITOOL_LANG=fr rmiditool
+```
+
+Translations live in [`locales/app.yml`](locales/app.yml): adding a language
+means adding one line per key, no code change.
 
 ## Install
 
@@ -74,10 +85,10 @@ RUSTC=$(rustup which rustc) cargo build --release
 | Control | Action |
 |---|---|
 | **Pause** | freeze the list (tempo detection keeps running) |
-| **Effacer** | clear the list |
-| **Suivre** | follow the latest event |
-| **Afficher Clock** | show MIDI clock messages (hidden by default: 24 per beat) |
-| **Réglages…** | settings window: sources, channels, event types |
+| **Clear** | clear the list |
+| **Follow** | follow the latest event |
+| **Show Clock** | show MIDI clock messages (hidden by default: 24 per beat) |
+| **Settings…** | settings window: sources, channels, event types |
 | Source names | click to hide / show a source |
 
 Colours: green = notes, blue = control change, orange = program change,
@@ -86,7 +97,6 @@ pink = pitch bend, purple = aftertouch, yellow = SysEx, red = transport.
 ## Roadmap
 
 - MIDI routing and filtering between ports (in the spirit of `qmidiroute`).
-- English interface.
 
 ## Releases
 

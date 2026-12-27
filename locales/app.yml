@@ -1,0 +1,173 @@
+_version: 2
+
+# Window titles
+settings.window_title:
+  en: "rmiditool: settings"
+  fr: "rmiditool : réglages"
+
+# Toolbar
+toolbar.pause:
+  en: Pause
+  fr: Pause
+toolbar.resume:
+  en: Resume
+  fr: Reprendre
+toolbar.clear:
+  en: Clear
+  fr: Effacer
+toolbar.follow:
+  en: Follow
+  fr: Suivre
+toolbar.show_clock:
+  en: Show Clock
+  fr: Afficher Clock
+toolbar.settings:
+  en: Settings…
+  fr: Réglages…
+toolbar.events_one:
+  en: "%{count} event"
+  fr: "%{count} événement"
+toolbar.events_other:
+  en: "%{count} events"
+  fr: "%{count} événements"
+toolbar.tempo:
+  en: "%{source}: %{bpm} BPM %{state}"
+  fr: "%{source} : %{bpm} BPM %{state}"
+
+# Source bar
+sources.label:
+  en: "Sources:"
+  fr: "Sources :"
+sources.none:
+  en: no MIDI port found
+  fr: aucun port MIDI trouvé
+
+# Table columns
+col.time:
+  en: Time (s)
+  fr: Temps (s)
+col.source:
+  en: Source
+  fr: Source
+col.channel:
+  en: Chan.
+  fr: Canal
+col.event:
+  en: Event
+  fr: Événement
+col.data1:
+  en: "Note / #"
+  fr: "Note / n°"
+col.value:
+  en: Value
+  fr: Valeur
+col.detail:
+  en: Detail
+  fr: Détail
+
+error.alsa:
+  en: "ALSA: %{error}"
+  fr: "ALSA : %{error}"
+
+# Event labels (only the ones that differ between languages)
+event.aftertouch_note:
+  en: Aftertouch (note)
+  fr: Aftertouch (note)
+event.aftertouch_channel:
+  en: Aftertouch (channel)
+  fr: Aftertouch (canal)
+event.cc14:
+  en: CC 14-bit
+  fr: CC 14 bits
+
+# Detail column
+detail.program:
+  en: "program %{n} (counting from 1)"
+  fr: "programme %{n} (compté depuis 1)"
+detail.pitch_bend:
+  en: "-8192 … 0 (center) … 8191"
+  fr: "-8192 … 0 (centre) … 8191"
+detail.bytes:
+  en: "%{n} bytes"
+  fr: "%{n} octets"
+detail.clock:
+  en: 24 per quarter note
+  fr: 24 par noire
+detail.song_position:
+  en: "%{n} sixteenth notes"
+  fr: "%{n} doubles-croches"
+
+# Controller names that differ between languages
+cc.4:
+  en: Foot Controller
+  fr: Pédale d'expression (foot)
+cc.71:
+  en: Resonance
+  fr: Résonance
+
+# Event categories (filters)
+kind.note_on:
+  en: Note On
+  fr: Note On
+kind.note_off:
+  en: Note Off
+  fr: Note Off
+kind.aftertouch:
+  en: Aftertouch (note and channel)
+  fr: Aftertouch (note et canal)
+kind.control:
+  en: Control Change (CC, RPN, NRPN)
+  fr: Control Change (CC, RPN, NRPN)
+kind.program:
+  en: Program Change
+  fr: Program Change
+kind.pitch:
+  en: Pitch Bend
+  fr: Pitch Bend
+kind.sysex:
+  en: SysEx
+  fr: SysEx
+kind.clock:
+  en: Clock, Active Sensing, MTC
+  fr: Clock, Active Sensing, MTC
+kind.transport:
+  en: Start / Stop / Continue, Song Position
+  fr: Start / Stop / Continue, Song Position
+kind.other:
+  en: Other (Reset, Tune Request)
+  fr: Autres (Reset, Tune Request)
+
+# Settings window
+settings.sources.title:
+  en: Sources
+  fr: Sources
+settings.sources.hint:
+  en: Checked = shown. The choice is kept even when the device is unplugged.
+  fr: Coché = affiché. Le choix est retenu même appareil débranché.
+settings.sources.connected:
+  en: connected
+  fr: connecté
+settings.sources.absent:
+  en: offline
+  fr: absent
+settings.channels.title:
+  en: Channels
+  fr: Canaux
+settings.channels.hint:
+  en: Messages without a channel (SysEx, clock…) are not affected.
+  fr: Les messages sans canal (SysEx, horloge…) ne sont pas concernés.
+settings.channels.all:
+  en: All
+  fr: Tous
+settings.channels.none:
+  en: None
+  fr: Aucun
+settings.events.title:
+  en: Events
+  fr: Événements
+settings.events.hint:
+  en: Tempo (BPM) is still computed when Clock is hidden.
+  fr: Le tempo (BPM) reste calculé même si Clock est masqué.
+settings.saved_to:
+  en: "Saved to %{path}"
+  fr: "Enregistré dans %{path}"

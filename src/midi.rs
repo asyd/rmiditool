@@ -1,20 +1,21 @@
-//! Côté MIDI : un client du séquenceur ALSA qui s'abonne à tous les ports MIDI
-//! lisibles (et à ceux qui apparaissent ensuite), puis envoie chaque événement à
-//! l'interface. Le séquenceur ALSA donne pour chaque événement l'adresse
-//! client:port d'origine, d'où le nom du périphérique source.
+//! MIDI side: an ALSA sequencer client that subscribes to every readable MIDI
+//! port (and to ports that appear later), then forwards each event to the UI.
+//! The ALSA sequencer tags every event with its source client:port, which
+//! gives us the name of the source device.
 
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
+pub use alsa::seq::EventType;
 use alsa::seq::{
-    Addr, ClientIter, EvCtrl, EvNote, EventType, PortCap, PortIter, PortSubscribe, PortType, Seq,
+    Addr, ClientIter, EvCtrl, EvNote, PortCap, PortIter, PortSubscribe, PortType, Seq,
 };
 
 pub const CLIENT_NAME: &str = "rmiditool";
 
-/// Catégorie d'événement, utilisée pour la couleur et le filtrage.
+/// Event category, used for colours and filtering.
 #[derive(
     Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, serde::Serialize, serde::Deserialize,
 )]
@@ -45,41 +46,46 @@ impl Kind {
         Kind::Other,
     ];
 
-    pub fn name(self) -> &'static str {
+    /// Localized name, shown in the settings window.
+    pub fn name(self) -> String {
         match self {
-            Kind::NoteOn => "Note On",
-            Kind::NoteOff => "Note Off",
-            Kind::Aftertouch => "Aftertouch (note et canal)",
-            Kind::Control => "Control Change (CC, RPN, NRPN)",
-            Kind::Program => "Program Change",
-            Kind::Pitch => "Pitch Bend",
-            Kind::SysEx => "SysEx",
-            Kind::Clock => "Clock, Active Sensing, MTC",
-            Kind::Transport => "Start / Stop / Continue, Song Position",
-            Kind::Other => "Autres (Reset, Tune Request)",
+            Kind::NoteOn => t!("kind.note_on"),
+            Kind::NoteOff => t!("kind.note_off"),
+            Kind::Aftertouch => t!("kind.aftertouch"),
+            Kind::Control => t!("kind.control"),
+            Kind::Program => t!("kind.program"),
+            Kind::Pitch => t!("kind.pitch"),
+            Kind::SysEx => t!("kind.sysex"),
+            Kind::Clock => t!("kind.clock"),
+            Kind::Transport => t!("kind.transport"),
+            Kind::Other => t!("kind.other"),
         }
+        .to_string()
     }
 }
 
-/// Un événement MIDI prêt à afficher.
+/// A MIDI event ready to display.
 #[derive(Clone, Debug)]
 pub struct MidiEvent {
-    /// Secondes depuis le lancement.
+    /// Seconds since start.
     pub time: f64,
     pub source: String,
+    /// Raw ALSA event type (used for tempo detection).
+    pub ty: EventType,
     pub kind: Kind,
-    pub label: &'static str,
-    /// Canal 1 à 16.
+    /// Localized event name.
+    pub label: String,
+    /// Channel 1 to 16.
     pub channel: Option<u8>,
     pub data1: String,
     pub data2: String,
     pub detail: String,
 }
 
-/// Messages envoyés au thread de l'interface.
+/// Messages sent to the UI thread.
 pub enum Message {
     Event(MidiEvent),
-    /// Liste à jour des ports écoutés.
+    /// Up-to-date list of the ports we listen to.
     Sources(Vec<String>),
     Error(String),
 }
@@ -89,15 +95,17 @@ pub fn spawn(tx: Sender<Message>) {
         .name("alsa-seq".into())
         .spawn(move || {
             if let Err(e) = run(&tx) {
-                let _ = tx.send(Message::Error(format!("ALSA : {e}")));
+                let _ = tx.send(Message::Error(
+                    t!("error.alsa", error = e.to_string()).to_string(),
+                ));
             }
         })
-        .expect("thread ALSA");
+        .expect("failed to start the ALSA thread");
 }
 
 struct Ports {
     me: Addr,
-    /// Ports auxquels on est abonné, avec leur nom affichable.
+    /// Ports we are subscribed to, with their display name.
     subscribed: HashMap<Addr, String>,
 }
 
@@ -121,7 +129,7 @@ impl Ports {
         };
         let client_name = client.get_name().unwrap_or("?").trim().to_string();
         if client_name == CLIENT_NAME {
-            return; // une autre instance de ce moniteur
+            return; // another instance of rmiditool
         }
         let port_name = port.get_name().unwrap_or("?").trim().to_string();
         let Ok(sub) = PortSubscribe::empty() else {
@@ -145,8 +153,8 @@ impl Ports {
     }
 }
 
-/// Nom du client, suivi du nom du port seulement si le client a plusieurs
-/// ports lisibles (ex. « Ardour / MIDI clock out »).
+/// Client name, followed by the port name only when the client has several
+/// readable ports (e.g. "Ardour / MIDI clock out").
 fn display_name(seq: &Seq, client: i32, client_name: &str, port_name: &str) -> String {
     let readable = PortIter::new(seq, client)
         .filter(|p| {
@@ -165,7 +173,7 @@ fn run(tx: &Sender<Message>) -> alsa::Result<()> {
     let seq = Seq::open(None, Some(alsa::Direction::Capture), false)?;
     seq.set_client_name(&CString::new(CLIENT_NAME).unwrap())?;
     let port = seq.create_simple_port(
-        &CString::new("entrée").unwrap(),
+        &CString::new("input").unwrap(),
         PortCap::WRITE | PortCap::SUBS_WRITE,
         PortType::MIDI_GENERIC | PortType::APPLICATION,
     )?;
@@ -174,7 +182,7 @@ fn run(tx: &Sender<Message>) -> alsa::Result<()> {
         port,
     };
 
-    // Annonces du système : apparition / disparition de clients et de ports.
+    // System announcements: clients and ports appearing / disappearing.
     let sub = PortSubscribe::empty()?;
     sub.set_sender(Addr::system_announce());
     sub.set_dest(me);
@@ -199,8 +207,8 @@ fn run(tx: &Sender<Message>) -> alsa::Result<()> {
     let start = Instant::now();
     let mut input = seq.input();
     loop {
-        // On copie ce qui nous intéresse avant de relâcher l'événement :
-        // il emprunte le tampon d'entrée du séquenceur.
+        // Copy what we need before releasing the event: it borrows the
+        // sequencer's input buffer.
         let (ty, src, note, ctrl, addr, ext) = {
             let ev = input.event_input()?;
             (
@@ -213,7 +221,7 @@ fn run(tx: &Sender<Message>) -> alsa::Result<()> {
             )
         };
 
-        // Événements système (venant du port Announce).
+        // System events (from the Announce port).
         if src == Addr::system_announce() {
             match ty {
                 EventType::PortStart => {
@@ -246,12 +254,13 @@ fn run(tx: &Sender<Message>) -> alsa::Result<()> {
         if let Some(event) = decode(ty, note, ctrl, ext.as_deref(), time, source)
             && tx.send(Message::Event(event)).is_err()
         {
-            return Ok(()); // fenêtre fermée
+            return Ok(()); // window closed
         }
     }
 }
 
-/// Nom d'un expéditeur non abonné (ex. connexion faite à la main vers notre port).
+/// Name of a sender we are not subscribed to (e.g. a connection made by hand
+/// to our port).
 fn lookup_name(seq: &Seq, a: Addr) -> String {
     let client = seq
         .get_any_client_info(a.client)
@@ -277,13 +286,15 @@ fn decode(
     let mut e = MidiEvent {
         time,
         source,
+        ty,
         kind: Kind::Other,
-        label: "",
+        label: String::new(),
         channel: None,
         data1: String::new(),
         data2: String::new(),
         detail: String::new(),
     };
+    let label = |s: &str| s.to_string();
     match ty {
         EventType::Noteon | EventType::Noteoff | EventType::Keypress | EventType::Note => {
             let n = note?;
@@ -291,12 +302,12 @@ fn decode(
             e.data1 = note_name(n.note);
             e.data2 = n.velocity.to_string();
             (e.kind, e.label) = match ty {
-                // Note On à vélocité 0 = Note Off (convention MIDI).
-                EventType::Noteon if n.velocity == 0 => (Kind::NoteOff, "Note Off"),
-                EventType::Noteon => (Kind::NoteOn, "Note On"),
-                EventType::Noteoff => (Kind::NoteOff, "Note Off"),
-                EventType::Keypress => (Kind::Aftertouch, "Aftertouch (note)"),
-                _ => (Kind::NoteOn, "Note"),
+                // Note On with velocity 0 means Note Off (MIDI convention).
+                EventType::Noteon if n.velocity == 0 => (Kind::NoteOff, label("Note Off")),
+                EventType::Noteon => (Kind::NoteOn, label("Note On")),
+                EventType::Noteoff => (Kind::NoteOff, label("Note Off")),
+                EventType::Keypress => (Kind::Aftertouch, t!("event.aftertouch_note").into()),
+                _ => (Kind::NoteOn, label("Note")),
             };
             e.detail = format!("note {}", n.note);
         }
@@ -304,46 +315,46 @@ fn decode(
             let c = ctrl?;
             e.kind = Kind::Control;
             e.label = if ty == EventType::Control14 {
-                "CC 14 bits"
+                t!("event.cc14").into()
             } else {
-                "Control Change"
+                label("Control Change")
             };
             e.channel = Some(c.channel + 1);
             e.data1 = format!("CC {}", c.param);
             e.data2 = c.value.to_string();
-            e.detail = cc_name(c.param).to_string();
+            e.detail = cc_name(c.param);
         }
         EventType::Pgmchange => {
             let c = ctrl?;
             e.kind = Kind::Program;
-            e.label = "Program Change";
+            e.label = label("Program Change");
             e.channel = Some(c.channel + 1);
             e.data1 = c.value.to_string();
-            e.detail = format!("programme {} (compté depuis 1)", c.value + 1);
+            e.detail = t!("detail.program", n = c.value + 1).into();
         }
         EventType::Chanpress => {
             let c = ctrl?;
             e.kind = Kind::Aftertouch;
-            e.label = "Aftertouch (canal)";
+            e.label = t!("event.aftertouch_channel").into();
             e.channel = Some(c.channel + 1);
             e.data2 = c.value.to_string();
         }
         EventType::Pitchbend => {
             let c = ctrl?;
             e.kind = Kind::Pitch;
-            e.label = "Pitch Bend";
+            e.label = label("Pitch Bend");
             e.channel = Some(c.channel + 1);
             e.data2 = c.value.to_string();
-            e.detail = "-8192 … 0 (centre) … 8191".into();
+            e.detail = t!("detail.pitch_bend").into();
         }
         EventType::Regparam | EventType::Nonregparam => {
             let c = ctrl?;
             e.kind = Kind::Control;
-            e.label = if ty == EventType::Regparam {
+            e.label = label(if ty == EventType::Regparam {
                 "RPN"
             } else {
                 "NRPN"
-            };
+            });
             e.channel = Some(c.channel + 1);
             e.data1 = c.param.to_string();
             e.data2 = c.value.to_string();
@@ -351,54 +362,54 @@ fn decode(
         EventType::Sysex => {
             let b = ext.unwrap_or_default();
             e.kind = Kind::SysEx;
-            e.label = "SysEx";
-            e.data1 = format!("{} octets", b.len());
+            e.label = label("SysEx");
+            e.data1 = t!("detail.bytes", n = b.len()).into();
             let hex: Vec<String> = b.iter().take(24).map(|x| format!("{x:02X}")).collect();
             e.detail = hex.join(" ") + if b.len() > 24 { " …" } else { "" };
         }
         EventType::Clock => {
             e.kind = Kind::Clock;
-            e.label = "Clock";
-            e.detail = "24 par noire".into();
+            e.label = label("Clock");
+            e.detail = t!("detail.clock").into();
         }
         EventType::Start | EventType::Stop | EventType::Continue => {
             e.kind = Kind::Transport;
-            e.label = match ty {
+            e.label = label(match ty {
                 EventType::Start => "Start",
                 EventType::Stop => "Stop",
                 _ => "Continue",
-            };
+            });
         }
         EventType::Songpos => {
             let c = ctrl?;
             e.kind = Kind::Transport;
-            e.label = "Song Position";
+            e.label = label("Song Position");
             e.data1 = c.value.to_string();
-            e.detail = format!("{} doubles-croches", c.value);
+            e.detail = t!("detail.song_position", n = c.value).into();
         }
         EventType::Songsel => {
             let c = ctrl?;
             e.kind = Kind::Transport;
-            e.label = "Song Select";
+            e.label = label("Song Select");
             e.data1 = c.value.to_string();
         }
         EventType::Qframe => {
             e.kind = Kind::Clock;
-            e.label = "MTC Quarter Frame";
+            e.label = label("MTC Quarter Frame");
         }
         EventType::Sensing => {
             e.kind = Kind::Clock;
-            e.label = "Active Sensing";
+            e.label = label("Active Sensing");
         }
-        EventType::Reset => e.label = "Reset",
-        EventType::TuneRequest => e.label = "Tune Request",
-        // Abonnements, etc. : sans intérêt ici.
+        EventType::Reset => e.label = label("Reset"),
+        EventType::TuneRequest => e.label = label("Tune Request"),
+        // Subscriptions and the like: not interesting here.
         _ => return None,
     }
     Some(e)
 }
 
-/// Nom de note, convention Yamaha / Ardour : 60 = C4 (Do central).
+/// Note name, Yamaha / Ardour convention: 60 = C4 (middle C).
 pub fn note_name(n: u8) -> String {
     const NAMES: [&str; 12] = [
         "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
@@ -406,12 +417,12 @@ pub fn note_name(n: u8) -> String {
     format!("{}{}", NAMES[(n % 12) as usize], n as i32 / 12 - 1)
 }
 
-fn cc_name(cc: u32) -> &'static str {
+fn cc_name(cc: u32) -> String {
     match cc {
         0 => "Bank Select (MSB)",
         1 => "Modulation",
         2 => "Breath",
-        4 => "Pédale d'expression (foot)",
+        4 => return t!("cc.4").into(),
         5 => "Portamento Time",
         6 => "Data Entry",
         7 => "Volume",
@@ -423,7 +434,7 @@ fn cc_name(cc: u32) -> &'static str {
         65 => "Portamento",
         66 => "Sostenuto",
         67 => "Soft",
-        71 => "Résonance",
+        71 => return t!("cc.71").into(),
         72 => "Release",
         73 => "Attack",
         74 => "Cutoff",
@@ -434,4 +445,5 @@ fn cc_name(cc: u32) -> &'static str {
         123 => "All Notes Off",
         _ => "",
     }
+    .to_string()
 }

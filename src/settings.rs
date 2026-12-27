@@ -1,5 +1,5 @@
-//! Filtres (sources, canaux, types d'événements) et fenêtre de réglages.
-//! Les filtres sont enregistrés dans ~/.config/rmiditool/settings.json.
+//! Filters (sources, channels, event types) and the settings window.
+//! Filters are saved to ~/.config/rmiditool/settings.json.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -16,7 +16,7 @@ use crate::{MONO, Monitor, kind_color};
 #[serde(default)]
 pub struct Filters {
     pub ignored_sources: BTreeSet<String>,
-    /// Canaux 1 à 16.
+    /// Channels 1 to 16.
     pub ignored_channels: BTreeSet<u8>,
     pub ignored_kinds: BTreeSet<Kind>,
 }
@@ -26,7 +26,7 @@ impl Default for Filters {
         Self {
             ignored_sources: BTreeSet::new(),
             ignored_channels: BTreeSet::new(),
-            // L'horloge (24 messages par noire) noierait tout le reste.
+            // MIDI clock (24 messages per quarter note) would drown everything else.
             ignored_kinds: BTreeSet::from([Kind::Clock]),
         }
     }
@@ -71,7 +71,7 @@ fn toggle<T: Ord>(set: &mut BTreeSet<T>, v: T) {
     }
 }
 
-/// Case à cocher dessinée (pas de dépendance aux glyphes de la police).
+/// Drawn checkbox (does not depend on font glyphs).
 fn checkbox(checked: bool) -> gpui::Div {
     div()
         .size(px(14.))
@@ -82,7 +82,7 @@ fn checkbox(checked: bool) -> gpui::Div {
         .when(checked, |d| d.bg(rgb(0x1f6feb)))
 }
 
-fn small_button(id: impl Into<gpui::ElementId>, label: &'static str) -> gpui::Stateful<gpui::Div> {
+fn small_button(id: impl Into<gpui::ElementId>, label: String) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .px_2()
@@ -94,7 +94,7 @@ fn small_button(id: impl Into<gpui::ElementId>, label: &'static str) -> gpui::St
         .child(label)
 }
 
-fn section(title: &'static str) -> gpui::Div {
+fn section(title: String) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -113,12 +113,12 @@ pub struct SettingsView {
 
 impl SettingsView {
     pub fn new(monitor: Entity<Monitor>, cx: &mut Context<Self>) -> Self {
-        // Se redessine quand la liste des sources ou les filtres changent.
+        // Redraw when the source list or the filters change.
         let _observe = cx.observe(&monitor, |_, _, cx| cx.notify());
         Self { monitor, _observe }
     }
 
-    /// Modifie les filtres du moniteur, puis enregistre.
+    /// Edit the monitor's filters, then save them.
     fn edit(&self, cx: &mut gpui::App, f: impl FnOnce(&mut Filters)) {
         self.monitor.update(cx, |m, cx| {
             f(&mut m.filters);
@@ -133,17 +133,17 @@ impl Render for SettingsView {
         let m = self.monitor.read(cx);
         let filters = m.filters.clone();
         let connected = m.sources.clone();
-        // Sources connues : connectées, déjà vues, ou ignorées (même absentes).
+        // Known sources: connected, already seen, or ignored (even if offline).
         let mut all_sources: BTreeSet<String> = m.known_sources.clone();
         all_sources.extend(connected.iter().cloned());
         all_sources.extend(filters.ignored_sources.iter().cloned());
 
         // --- Sources ---
-        let mut sources = section("Sources").child(
+        let mut sources = section(t!("settings.sources.title").to_string()).child(
             div()
                 .text_xs()
                 .text_color(rgb(0x8b949e))
-                .child("Coché = affiché. Le choix est retenu même appareil débranché."),
+                .child(t!("settings.sources.hint").to_string()),
         );
         for (i, name) in all_sources.iter().enumerate() {
             let shown = !filters.ignored_sources.contains(name);
@@ -162,7 +162,11 @@ impl Render for SettingsView {
                         div()
                             .text_xs()
                             .text_color(rgb(if online { 0x7ee787 } else { 0x6e7681 }))
-                            .child(if online { "connecté" } else { "absent" }),
+                            .child(if online {
+                                t!("settings.sources.connected").to_string()
+                            } else {
+                                t!("settings.sources.absent").to_string()
+                            }),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let n = n.clone();
@@ -171,7 +175,7 @@ impl Render for SettingsView {
             );
         }
 
-        // --- Canaux ---
+        // --- Channels ---
         let mut grid = div().flex().flex_wrap().gap_2();
         for ch in 1..=16u8 {
             let shown = !filters.ignored_channels.contains(&ch);
@@ -190,28 +194,35 @@ impl Render for SettingsView {
                     })),
             );
         }
-        let channels = section("Canaux")
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(0x8b949e))
-                    .child("Les messages sans canal (SysEx, horloge…) ne sont pas concernés."),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(small_button("ch-all", "Tous").on_click(
-                        cx.listener(|this, _, _, cx| this.edit(cx, |f| f.ignored_channels.clear())),
-                    ))
-                    .child(small_button("ch-none", "Aucun").on_click(cx.listener(
-                        |this, _, _, cx| this.edit(cx, |f| f.ignored_channels = (1..=16).collect()),
-                    ))),
-            )
-            .child(grid);
+        let channels =
+            section(t!("settings.channels.title").to_string())
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(0x8b949e))
+                        .child(t!("settings.channels.hint").to_string()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(
+                            small_button("ch-all", t!("settings.channels.all").to_string())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.edit(cx, |f| f.ignored_channels.clear())
+                                })),
+                        )
+                        .child(
+                            small_button("ch-none", t!("settings.channels.none").to_string())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.edit(cx, |f| f.ignored_channels = (1..=16).collect())
+                                })),
+                        ),
+                )
+                .child(grid);
 
-        // --- Types d'événements ---
-        let mut kinds = section("Événements");
+        // --- Event types ---
+        let mut kinds = section(t!("settings.events.title").to_string());
         for (i, kind) in Kind::ALL.into_iter().enumerate() {
             let shown = !filters.ignored_kinds.contains(&kind);
             kinds = kinds.child(
@@ -233,7 +244,7 @@ impl Render for SettingsView {
             div()
                 .text_xs()
                 .text_color(rgb(0x8b949e))
-                .child("Le tempo (BPM) reste calculé même si Clock est masqué."),
+                .child(t!("settings.events.hint").to_string()),
         );
 
         div()
@@ -255,12 +266,15 @@ impl Render for SettingsView {
                 div()
                     .text_xs()
                     .text_color(rgb(0x6e7681))
-                    .child(SharedString::from(format!(
-                        "Enregistré dans {}",
-                        Filters::path()
-                            .map(|p| p.display().to_string())
-                            .unwrap_or_default()
-                    ))),
+                    .child(SharedString::from(
+                        t!(
+                            "settings.saved_to",
+                            path = Filters::path()
+                                .map(|p| p.display().to_string())
+                                .unwrap_or_default()
+                        )
+                        .to_string(),
+                    )),
             )
     }
 }

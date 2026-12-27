@@ -1,6 +1,12 @@
-//! Moniteur MIDI : affiche les événements reçus de tous les ports MIDI ALSA
-//! (source, canal, type, valeurs), avec le tempo déduit de l'horloge MIDI.
+//! MIDI monitor: shows the events received from every ALSA MIDI port
+//! (source, channel, type, values), with the tempo derived from MIDI clock.
 
+#[macro_use]
+extern crate rust_i18n;
+
+i18n!("locales", fallback = "en");
+
+mod i18n;
 mod midi;
 mod settings;
 
@@ -14,25 +20,25 @@ use gpui::{
 };
 use gpui_platform::application;
 
-use midi::{Kind, Message, MidiEvent};
+use midi::{EventType, Kind, Message, MidiEvent};
 use settings::{Filters, SettingsView};
 
 const MAX_EVENTS: usize = 20_000;
 pub const MONO: &str = "DejaVu Sans Mono";
 
-// Largeurs des colonnes (px).
+// Column widths (px).
 const W_TIME: f32 = 90.;
 const W_SOURCE: f32 = 220.;
 const W_CHAN: f32 = 50.;
-const W_TYPE: f32 = 160.;
+const W_TYPE: f32 = 190.;
 const W_D1: f32 = 90.;
 const W_D2: f32 = 70.;
 
-/// Tempo déduit des messages Clock (24 par noire) d'une source.
+/// Tempo derived from a source's Clock messages (24 per quarter note).
 #[derive(Default)]
 struct ClockStats {
     last: Option<f64>,
-    /// Intervalle moyen entre deux Clock (s), lissé.
+    /// Smoothed average interval between two Clock messages (s).
     interval: Option<f64>,
     running: bool,
 }
@@ -52,7 +58,7 @@ impl ClockStats {
     }
 
     fn bpm(&self, now: f64) -> Option<f64> {
-        // Plus de Clock depuis 1 s : l'horloge s'est arrêtée.
+        // No Clock for 1 s: the clock has stopped.
         if now - self.last? > 1. {
             return None;
         }
@@ -62,9 +68,9 @@ impl ClockStats {
 
 pub struct Monitor {
     events: Vec<MidiEvent>,
-    /// Ports actuellement écoutés.
+    /// Ports currently listened to.
     pub sources: Vec<String>,
-    /// Toutes les sources vues depuis le lancement.
+    /// Every source seen since start.
     pub known_sources: BTreeSet<String>,
     pub filters: Filters,
     clocks: HashMap<String, ClockStats>,
@@ -78,7 +84,7 @@ pub struct Monitor {
 
 impl Monitor {
     fn new(rx: mpsc::Receiver<Message>, cx: &mut Context<Self>) -> Self {
-        // Relève régulièrement les messages du thread ALSA.
+        // Regularly collect the messages from the ALSA thread.
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -90,7 +96,7 @@ impl Monitor {
                         if !msgs.is_empty() {
                             this.receive(msgs);
                         }
-                        // Rafraîchit aussi l'affichage du tempo.
+                        // Also refreshes the tempo display.
                         cx.notify();
                     })
                     .is_err()
@@ -101,7 +107,7 @@ impl Monitor {
         })
         .detach();
 
-        // Fermer la fenêtre principale quitte l'application (réglages compris).
+        // Closing the main window quits the app (settings window included).
         cx.on_release(|_, cx| cx.quit()).detach();
 
         Self {
@@ -120,7 +126,7 @@ impl Monitor {
     }
 
     fn open_settings(&mut self, cx: &mut Context<Self>) {
-        // Déjà ouverte : on la remet au premier plan.
+        // Already open: bring it to the front.
         if let Some(h) = self.settings_window
             && h.update(cx, |_, window, _| window.activate_window())
                 .is_ok()
@@ -128,12 +134,12 @@ impl Monitor {
             return;
         }
         let monitor = cx.entity();
-        let bounds = Bounds::centered(None, size(px(520.), px(760.)), cx);
+        let bounds = Bounds::centered(None, size(px(520.), px(820.)), cx);
         let task = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("rmiditool : réglages".into()),
+                    title: Some(t!("settings.window_title").to_string().into()),
                     ..Default::default()
                 }),
                 app_id: Some("rmiditool".into()),
@@ -165,22 +171,24 @@ impl Monitor {
                 Message::Error(e) => self.error = Some(e),
                 Message::Event(ev) => {
                     self.now = ev.time;
-                    match ev.label {
-                        "Clock" => self
+                    match ev.ty {
+                        EventType::Clock => self
                             .clocks
                             .entry(ev.source.clone())
                             .or_default()
                             .tick(ev.time),
-                        "Start" | "Continue" => {
+                        EventType::Start | EventType::Continue => {
                             self.clocks.entry(ev.source.clone()).or_default().running = true
                         }
-                        "Stop" => self.clocks.entry(ev.source.clone()).or_default().running = false,
+                        EventType::Stop => {
+                            self.clocks.entry(ev.source.clone()).or_default().running = false
+                        }
                         _ => {}
                     }
                     if !self.known_sources.contains(&ev.source) {
                         self.known_sources.insert(ev.source.clone());
                     }
-                    // Événement ignoré : jeté, il n'encombre pas l'historique.
+                    // Ignored events are dropped so they do not fill the history.
                     if !self.paused && self.filters.accepts(&ev) {
                         self.events.push(ev);
                     }
@@ -192,7 +200,7 @@ impl Monitor {
         }
     }
 
-    /// Filtre aussi à l'affichage : un réglage changé s'applique aux lignes déjà là.
+    /// Also filter at display time, so a changed setting applies to existing rows.
     fn visible(&self, e: &MidiEvent) -> bool {
         self.filters.accepts(e)
     }
@@ -204,7 +212,15 @@ impl Monitor {
             .filter_map(|(src, c)| {
                 let bpm = c.bpm(self.now)?;
                 let state = if c.running { "▶" } else { "■" };
-                Some(format!("{src} : {bpm:.1} BPM {state}"))
+                Some(
+                    t!(
+                        "toolbar.tempo",
+                        source = src,
+                        bpm = format!("{bpm:.1}"),
+                        state = state
+                    )
+                    .to_string(),
+                )
             })
             .collect();
         (!parts.is_empty()).then(|| parts.join("   "))
@@ -232,6 +248,8 @@ fn cell(w: f32, text: impl Into<SharedString>) -> gpui::Div {
         .w(px(w))
         .flex_none()
         .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
         .child(text.into())
 }
 
@@ -267,7 +285,12 @@ impl Render for Monitor {
             .child(
                 button(
                     "pause",
-                    if self.paused { "Reprendre" } else { "Pause" },
+                    if self.paused {
+                        t!("toolbar.resume")
+                    } else {
+                        t!("toolbar.pause")
+                    }
+                    .to_string(),
                     self.paused,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -276,21 +299,25 @@ impl Render for Monitor {
                 })),
             )
             .child(
-                button("clear", "Effacer", false).on_click(cx.listener(|this, _, _, cx| {
-                    this.events.clear();
-                    cx.notify();
-                })),
+                button("clear", t!("toolbar.clear").to_string(), false).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.events.clear();
+                        cx.notify();
+                    },
+                )),
             )
             .child(
-                button("follow", "Suivre", self.follow).on_click(cx.listener(|this, _, _, cx| {
-                    this.follow = !this.follow;
-                    cx.notify();
-                })),
+                button("follow", t!("toolbar.follow").to_string(), self.follow).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.follow = !this.follow;
+                        cx.notify();
+                    }),
+                ),
             )
             .child(
                 button(
                     "clock",
-                    "Afficher Clock",
+                    t!("toolbar.show_clock").to_string(),
                     !self.filters.ignored_kinds.contains(&Kind::Clock),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -299,14 +326,14 @@ impl Render for Monitor {
                 })),
             )
             .child(
-                button("settings", "Réglages…", false)
+                button("settings", t!("toolbar.settings").to_string(), false)
                     .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
             )
             .child(
                 div()
                     .ml_4()
                     .text_color(rgb(0x8b949e))
-                    .child(format!("{} événements", rows.len())),
+                    .child(i18n::events_count(rows.len())),
             )
             .child(
                 div()
@@ -315,15 +342,14 @@ impl Render for Monitor {
                     .child(self.clock_summary().unwrap_or_default()),
             );
 
-        // Sources : clic = masquer / afficher.
-        let mut source_bar = div()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .items_center()
-            .child(div().text_color(rgb(0x8b949e)).child("Sources :"));
+        // Sources: click to hide / show.
+        let mut source_bar = div().flex().flex_wrap().gap_2().items_center().child(
+            div()
+                .text_color(rgb(0x8b949e))
+                .child(t!("sources.label").to_string()),
+        );
         if self.sources.is_empty() {
-            source_bar = source_bar.child("aucun port MIDI trouvé");
+            source_bar = source_bar.child(t!("sources.none").to_string());
         }
         for (i, src) in self.sources.iter().enumerate() {
             let hidden = self.filters.ignored_sources.contains(src);
@@ -357,13 +383,13 @@ impl Render for Monitor {
             .border_color(rgb(0x30363d))
             .font_weight(FontWeight::BOLD)
             .text_color(rgb(0x8b949e))
-            .child(cell(W_TIME, "Temps (s)"))
-            .child(cell(W_SOURCE, "Source"))
-            .child(cell(W_CHAN, "Canal"))
-            .child(cell(W_TYPE, "Événement"))
-            .child(cell(W_D1, "Note / n°"))
-            .child(cell(W_D2, "Valeur"))
-            .child(div().flex_1().child("Détail"));
+            .child(cell(W_TIME, t!("col.time").to_string()))
+            .child(cell(W_SOURCE, t!("col.source").to_string()))
+            .child(cell(W_CHAN, t!("col.channel").to_string()))
+            .child(cell(W_TYPE, t!("col.event").to_string()))
+            .child(cell(W_D1, t!("col.data1").to_string()))
+            .child(cell(W_D2, t!("col.value").to_string()))
+            .child(div().flex_1().child(t!("col.detail").to_string()));
 
         let list = uniform_list(
             "events",
@@ -389,7 +415,7 @@ impl Render for Monitor {
                                     .map(|c| c.to_string())
                                     .unwrap_or_else(|| "—".into()),
                             ))
-                            .child(cell(W_TYPE, e.label))
+                            .child(cell(W_TYPE, e.label.clone()))
                             .child(cell(W_D1, e.data1.clone()))
                             .child(cell(W_D2, e.data2.clone()))
                             .child(
@@ -439,6 +465,7 @@ impl Render for Monitor {
 }
 
 fn main() {
+    i18n::init();
     let (tx, rx) = mpsc::channel();
     midi::spawn(tx);
 
